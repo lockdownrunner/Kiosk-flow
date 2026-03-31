@@ -1,0 +1,261 @@
+{% extends 'core/app_base.html' %}
+{% block title %}Transactions — KioskFlow{% endblock %}
+{% block nav_transactions %}active{% endblock %}
+{% block page_content %}
+<div class="page-header">
+  <div>
+    <div class="page-title">Transactions</div>
+    <div class="page-subtitle">Full record of all purchases and payments</div>
+  </div>
+  <button class="btn btn-primary btn-sm" onclick="openRecordModal()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Record Transaction
+  </button>
+</div>
+<div class="page-body">
+  <div class="toolbar">
+    <div class="toolbar-left">
+      <button class="filter-btn active" data-type="all" onclick="setType('all',this)">All</button>
+      <button class="filter-btn" data-type="payment" onclick="setType('payment',this)">Payments</button>
+      <button class="filter-btn" data-type="purchase" onclick="setType('purchase',this)">Purchases</button>
+      <select class="select-input" id="monthFilter" onchange="loadTransactions()">
+        <option value="all">All Months</option>
+        <option value="1">January</option><option value="2">February</option>
+        <option value="3">March</option><option value="4">April</option>
+        <option value="5">May</option><option value="6">June</option>
+        <option value="7">July</option><option value="8">August</option>
+        <option value="9">September</option><option value="10">October</option>
+        <option value="11">November</option><option value="12">December</option>
+      </select>
+    </div>
+    <div class="toolbar-right">
+      <div class="search-wrap">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" class="form-input search-input" id="txSearch" placeholder="Search by supplier..." oninput="loadTransactions()" style="width:220px">
+      </div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Supplier</th>
+          <th>Type</th>
+          <th>Item</th>
+          <th>Amount</th>
+          <th style="text-align:center">Action</th>
+        </tr>
+      </thead>
+      <tbody id="txTableBody">
+        <tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-muted)"><div class="loading-spinner"></div></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Record Transaction Modal -->
+<div class="modal-overlay" id="recordModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Record Transaction</div>
+      <button class="modal-close" onclick="closeRecordModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">Transaction Type *</label>
+        <select id="txType" class="form-input select-input" onchange="onTypeChange()">
+          <option value="">Select type...</option>
+          <option value="payment">Payment</option>
+          <option value="purchase">Purchase</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Supplier *</label>
+        <select id="txSupplier" class="form-input select-input" onchange="onSupplierChange()">
+          <option value="">Select supplier...</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Amount (Ksh) *</label>
+        <input type="number" id="txAmount" class="form-input" placeholder="0.00" min="0" step="0.01">
+        <div class="debt-hint" id="debtHint"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Item</label>
+        <input type="text" id="txItem" class="form-input" placeholder="Auto-filled or type manually">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Date</label>
+        <input type="date" id="txDate" class="form-input">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeRecordModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveTransaction()">Confirm Transaction</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Transaction Modal -->
+<div class="modal-overlay" id="deleteTxModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Delete Transaction</div>
+      <button class="modal-close" onclick="document.getElementById('deleteTxModal').classList.remove('open')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="color:var(--text-secondary)">Delete this transaction? All related balances will be recalculated as if this transaction never happened.</p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="document.getElementById('deleteTxModal').classList.remove('open')">Cancel</button>
+      <button class="btn btn-danger" style="padding:10px 18px;font-size:13px" onclick="confirmDeleteTx()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentType = 'all';
+let deleteTxId = null;
+
+function setType(t, btn) {
+  currentType = t;
+  document.querySelectorAll('[data-type]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  loadTransactions();
+}
+
+async function loadTransactions() {
+  const month = document.getElementById('monthFilter').value;
+  const search = document.getElementById('txSearch').value;
+  const body = document.getElementById('txTableBody');
+  body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-muted)"><div class="loading-spinner"></div></td></tr>';
+
+  const data = await apiCall(`/api/transactions/?type=${currentType}&month=${month}&search=${encodeURIComponent(search)}`);
+  const txs = data.transactions;
+
+  if (!txs.length) {
+    body.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-muted)">No transactions found</td></tr>';
+    return;
+  }
+
+  body.innerHTML = txs.map(t => `
+    <tr>
+      <td style="color:var(--text-secondary);font-size:12.5px">${t.date}</td>
+      <td style="font-weight:600">${t.supplier}</td>
+      <td><span class="tx-type-badge ${t.type}">${t.type.charAt(0).toUpperCase()+t.type.slice(1)}</span></td>
+      <td style="color:var(--text-secondary)">${t.item || '—'}</td>
+      <td class="tx-amount ${t.type}">${t.type==='payment'?'-':'+'}${fmtKsh(t.amount)}</td>
+      <td style="text-align:center">
+        <button class="btn btn-danger btn-icon" title="Delete" onclick="openDeleteTx(${t.id})">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+        </button>
+      </td>
+    </tr>`).join('');
+}
+
+async function openRecordModal() {
+  // Reset form
+  document.getElementById('txType').value = '';
+  document.getElementById('txSupplier').value = '';
+  document.getElementById('txSupplier').innerHTML = '<option value="">Select type first...</option>';
+  document.getElementById('txAmount').value = '';
+  document.getElementById('txItem').value = '';
+  document.getElementById('txDate').value = new Date().toISOString().split('T')[0];
+  document.getElementById('debtHint').classList.remove('visible');
+  document.getElementById('recordModal').classList.add('open');
+}
+
+function closeRecordModal() {
+  document.getElementById('recordModal').classList.remove('open');
+}
+
+async function onTypeChange() {
+  const type = document.getElementById('txType').value;
+  const sel = document.getElementById('txSupplier');
+  sel.innerHTML = '<option value="">Loading...</option>';
+  document.getElementById('debtHint').classList.remove('visible');
+
+  if (!type) { sel.innerHTML = '<option value="">Select type first...</option>'; return; }
+
+  let data;
+  if (type === 'payment') {
+    data = await apiCall('/api/suppliers/with-debt/');
+    sel.innerHTML = '<option value="">Select supplier with debt...</option>' +
+      data.suppliers.map(s => `<option value="${s.id}" data-balance="${s.balance}">${s.name} — ${fmtKsh(s.balance)} owed</option>`).join('');
+  } else {
+    data = await apiCall('/api/suppliers/active/');
+    sel.innerHTML = '<option value="">Select active supplier...</option>' +
+      data.suppliers.map(s => `<option value="${s.id}" data-item="${s.item_supplied||''}">${s.name}</option>`).join('');
+  }
+}
+
+async function onSupplierChange() {
+  const type = document.getElementById('txType').value;
+  const sel = document.getElementById('txSupplier');
+  const opt = sel.options[sel.selectedIndex];
+  const hint = document.getElementById('debtHint');
+  const itemInput = document.getElementById('txItem');
+
+  if (!sel.value) { hint.classList.remove('visible'); return; }
+
+  if (type === 'payment') {
+    const data = await apiCall(`/api/suppliers/${sel.value}/balance/`);
+    hint.textContent = `Total owed to this supplier: ${fmtKsh(data.balance)}`;
+    hint.classList.add('visible');
+    itemInput.value = data.item || '';
+  } else {
+    const item = opt.dataset.item || '';
+    itemInput.value = item;
+    hint.classList.remove('visible');
+  }
+}
+
+async function saveTransaction() {
+  const type = document.getElementById('txType').value;
+  const supplierId = document.getElementById('txSupplier').value;
+  const amount = document.getElementById('txAmount').value;
+  const item = document.getElementById('txItem').value.trim();
+  const date = document.getElementById('txDate').value;
+
+  if (!type || !supplierId || !amount) { showToast('Please fill all required fields', 'error'); return; }
+  if (parseFloat(amount) <= 0) { showToast('Amount must be greater than 0', 'error'); return; }
+
+  const res = await apiCall('/api/transactions/', 'POST', { type, supplier_id: supplierId, amount: parseFloat(amount), item, date });
+  if (res.success) {
+    showToast('Transaction recorded successfully');
+    closeRecordModal();
+    loadTransactions();
+  } else {
+    showToast('Error recording transaction', 'error');
+  }
+}
+
+function openDeleteTx(id) {
+  deleteTxId = id;
+  document.getElementById('deleteTxModal').classList.add('open');
+}
+
+async function confirmDeleteTx() {
+  await apiCall(`/api/transactions/${deleteTxId}/`, 'DELETE');
+  showToast('Transaction deleted');
+  document.getElementById('deleteTxModal').classList.remove('open');
+  loadTransactions();
+}
+
+// Handle URL params
+const urlP = new URLSearchParams(window.location.search);
+if (urlP.get('type') === 'payment') {
+  currentType = 'payment';
+  document.querySelector('[data-type="payment"]').classList.add('active');
+  document.querySelector('[data-type="all"]').classList.remove('active');
+  if (urlP.get('month') === 'current') {
+    const m = new Date().getMonth() + 1;
+    document.getElementById('monthFilter').value = String(m);
+  }
+}
+
+loadTransactions();
+</script>
+{% endblock %}

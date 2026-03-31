@@ -1,0 +1,247 @@
+{% extends 'core/app_base.html' %}
+{% block title %}Suppliers — KioskFlow{% endblock %}
+{% block nav_suppliers %}active{% endblock %}
+{% block page_content %}
+<div class="page-header">
+  <div>
+    <div class="page-title">Suppliers</div>
+    <div class="page-subtitle">Manage your kiosk suppliers</div>
+  </div>
+  <button class="btn btn-primary btn-sm" onclick="openAddSupplier()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Add Supplier
+  </button>
+</div>
+<div class="page-body">
+  <div class="toolbar">
+    <div class="toolbar-left">
+      <button class="filter-btn active" data-filter="all" onclick="setFilter('all',this)">All Suppliers</button>
+      <button class="filter-btn" data-filter="active" onclick="setFilter('active',this)">Active</button>
+      <button class="filter-btn" data-filter="owed" onclick="setFilter('owed',this)">Owed Money</button>
+    </div>
+    <div class="toolbar-right">
+      <div class="search-wrap">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" class="form-input search-input" id="supplierSearch" placeholder="Search suppliers..." oninput="loadSuppliers()" style="width:220px">
+      </div>
+    </div>
+  </div>
+  <div class="suppliers-grid" id="suppliersGrid">
+    <div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--text-muted)">
+      <div class="loading-spinner"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Add/Edit Supplier Modal -->
+<div class="modal-overlay" id="supplierModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="supplierModalTitle">Add Supplier</div>
+      <button class="modal-close" onclick="closeSupplierModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editSupplierId">
+      <div class="form-group">
+        <label class="form-label">Supplier Name *</label>
+        <input type="text" id="sName" class="form-input" placeholder="e.g. Nairobi Wholesalers">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Phone Number</label>
+        <input type="text" id="sPhone" class="form-input" placeholder="e.g. 0712 345 678">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Item Supplied</label>
+        <input type="text" id="sItem" class="form-input" placeholder="e.g. Sugar, Bread, Soft Drinks">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Status</label>
+        <select id="sStatus" class="form-input select-input">
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Notes (optional)</label>
+        <input type="text" id="sNotes" class="form-input" placeholder="Any additional info">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeSupplierModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveSupplier()">
+        <span id="saveBtnText">Add Supplier</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div class="modal-overlay" id="deleteModal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Delete Supplier</div>
+      <button class="modal-close" onclick="closeDeleteModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="color:var(--text-secondary)">Are you sure you want to delete <strong id="deleteSupplierName" style="color:var(--text-primary)"></strong>? This will also delete all their transaction history.</p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeDeleteModal()">Cancel</button>
+      <button class="btn btn-danger" style="padding:10px 18px;font-size:13px" onclick="confirmDelete()">Delete Supplier</button>
+    </div>
+  </div>
+</div>
+
+<script>
+let currentFilter = 'all';
+let deleteTargetId = null;
+
+function setFilter(f, btn) {
+  currentFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  loadSuppliers();
+}
+
+async function loadSuppliers() {
+  const search = document.getElementById('supplierSearch').value;
+  const grid = document.getElementById('suppliersGrid');
+  const data = await apiCall(`/api/suppliers/?filter=${currentFilter}&search=${encodeURIComponent(search)}`);
+  const suppliers = data.suppliers;
+
+  if (!suppliers.length) {
+    grid.innerHTML = `<div style="grid-column:1/-1" class="empty-state"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>No suppliers found</p></div>`;
+    return;
+  }
+
+  grid.innerHTML = suppliers.map(s => {
+    const hasDebt = s.balance_owed > 0;
+    const initials = s.name.split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2);
+    const lastTx = s.last_transaction ? s.last_transaction : 'Never';
+    return `
+    <div class="supplier-card">
+      <div class="supplier-card-header">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="supplier-avatar">${initials}</div>
+          <div>
+            <div class="supplier-name">${s.name}</div>
+            <div class="supplier-item">${s.item_supplied || '—'}</div>
+          </div>
+        </div>
+        <div class="supplier-card-actions">
+          <button class="btn btn-secondary btn-sm btn-icon" title="Edit" onclick="openEditSupplier(${s.id},'${escHtml(s.name)}','${escHtml(s.phone)}','${escHtml(s.item_supplied)}','${s.status}','${escHtml(s.notes||'')}')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="btn btn-danger btn-icon" title="Delete" onclick="openDeleteModal(${s.id},'${escHtml(s.name)}')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="supplier-details">
+        <div class="supplier-detail-item">
+          <div class="supplier-detail-label">Phone</div>
+          <div class="supplier-detail-value">${s.phone || '—'}</div>
+        </div>
+        <div class="supplier-detail-item">
+          <div class="supplier-detail-label">Date Added</div>
+          <div class="supplier-detail-value">${s.date_added}</div>
+        </div>
+        <div class="supplier-detail-item">
+          <div class="supplier-detail-label">Last Transaction</div>
+          <div class="supplier-detail-value">${lastTx}</div>
+        </div>
+        <div class="supplier-detail-item">
+          <div class="supplier-detail-label">Status</div>
+          <div class="supplier-detail-value">
+            <span class="badge ${s.status === 'active' ? 'badge-green' : 'badge-gray'}">${s.status}</span>
+          </div>
+        </div>
+      </div>
+      <div class="supplier-card-footer">
+        <span style="font-size:12px;color:var(--text-muted)">Balance Owed</span>
+        <span class="balance-chip ${hasDebt ? 'owed' : 'clear'} font-mono">
+          ${hasDebt ? fmtKsh(s.balance_owed) : 'No Debt'}
+        </span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function escHtml(str) {
+  return String(str||'').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function openAddSupplier() {
+  document.getElementById('supplierModalTitle').textContent = 'Add Supplier';
+  document.getElementById('saveBtnText').textContent = 'Add Supplier';
+  document.getElementById('editSupplierId').value = '';
+  ['sName','sPhone','sItem','sNotes'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('sStatus').value = 'active';
+  document.getElementById('supplierModal').classList.add('open');
+}
+
+function openEditSupplier(id, name, phone, item, status, notes) {
+  document.getElementById('supplierModalTitle').textContent = 'Edit Supplier';
+  document.getElementById('saveBtnText').textContent = 'Save Changes';
+  document.getElementById('editSupplierId').value = id;
+  document.getElementById('sName').value = name;
+  document.getElementById('sPhone').value = phone;
+  document.getElementById('sItem').value = item;
+  document.getElementById('sStatus').value = status;
+  document.getElementById('sNotes').value = notes;
+  document.getElementById('supplierModal').classList.add('open');
+}
+
+function closeSupplierModal() {
+  document.getElementById('supplierModal').classList.remove('open');
+}
+
+async function saveSupplier() {
+  const id = document.getElementById('editSupplierId').value;
+  const payload = {
+    name: document.getElementById('sName').value.trim(),
+    phone: document.getElementById('sPhone').value.trim(),
+    item_supplied: document.getElementById('sItem').value.trim(),
+    status: document.getElementById('sStatus').value,
+    notes: document.getElementById('sNotes').value.trim(),
+  };
+  if (!payload.name) { showToast('Supplier name is required', 'error'); return; }
+  if (id) {
+    await apiCall(`/api/suppliers/${id}/`, 'PUT', payload);
+    showToast('Supplier updated successfully');
+  } else {
+    await apiCall('/api/suppliers/', 'POST', payload);
+    showToast('Supplier added successfully');
+  }
+  closeSupplierModal();
+  loadSuppliers();
+}
+
+function openDeleteModal(id, name) {
+  deleteTargetId = id;
+  document.getElementById('deleteSupplierName').textContent = name;
+  document.getElementById('deleteModal').classList.add('open');
+}
+
+function closeDeleteModal() {
+  document.getElementById('deleteModal').classList.remove('open');
+}
+
+async function confirmDelete() {
+  await apiCall(`/api/suppliers/${deleteTargetId}/`, 'DELETE');
+  showToast('Supplier deleted');
+  closeDeleteModal();
+  loadSuppliers();
+}
+
+// Check URL params for filter
+const urlP = new URLSearchParams(window.location.search);
+if (urlP.get('filter') === 'active') {
+  currentFilter = 'active';
+  document.querySelector('[data-filter="active"]').classList.add('active');
+  document.querySelector('[data-filter="all"]').classList.remove('active');
+}
+
+loadSuppliers();
+</script>
+{% endblock %}

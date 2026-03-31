@@ -1,0 +1,111 @@
+{% extends 'core/base.html' %}
+{% block title %}Record Transaction - KioskFlow{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Record Transaction</h1>
+    <p class="subtitle">Add a new payment or purchase</p>
+</div>
+
+<div class="form-container">
+    <form method="post" class="data-form" id="transaction-form">
+        {% csrf_token %}
+        
+        <div class="form-group">
+            <label for="id_transaction_type">Transaction Type *</label>
+            {{ form.transaction_type }}
+        </div>
+        
+        <div class="form-group">
+            <label for="id_supplier">Supplier *</label>
+            {{ form.supplier }}
+            <div id="balance-info" class="balance-display" style="display: none;">
+                <span>Current Balance Owed: <strong>Ksh <span id="balance-amount">0.00</span></strong></span>
+            </div>
+        </div>
+        
+        <div class="form-group">
+            <label for="id_amount">Amount (Ksh) *</label>
+            {{ form.amount }}
+        </div>
+        
+        <div class="form-group">
+            <label for="id_item">Item/Description *</label>
+            {{ form.item }}
+        </div>
+        
+        <div class="form-actions">
+            <a href="{% url 'transactions' %}" class="btn btn-secondary">Cancel</a>
+            <button type="submit" class="btn btn-primary">
+                <i class="fas fa-save"></i>
+                Record Transaction
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const typeSelect = document.getElementById('transaction-type');
+    const supplierSelect = document.getElementById('supplier-select');
+    const balanceInfo = document.getElementById('balance-info');
+    const balanceAmount = document.getElementById('balance-amount');
+    const itemField = document.getElementById('item-field');
+    
+    // Store all suppliers data
+    let suppliersData = [];
+    
+    function loadSuppliers(type) {
+        fetch(`/api/suppliers/transaction/?type=${type}`)
+            .then(response => response.json())
+            .then(data => {
+                suppliersData = data.suppliers;
+                updateSupplierOptions(suppliersData);
+            });
+    }
+    
+    function updateSupplierOptions(suppliers) {
+        supplierSelect.innerHTML = '<option value="">Select Supplier</option>';
+        suppliers.forEach(supplier => {
+            const option = document.createElement('option');
+            option.value = supplier.id;
+            option.textContent = supplier.name;
+            supplierSelect.appendChild(option);
+        });
+    }
+    
+    function updateBalanceInfo() {
+        const supplierId = supplierSelect.value;
+        if (!supplierId) {
+            balanceInfo.style.display = 'none';
+            return;
+        }
+        
+        const supplier = suppliersData.find(s => s.id == supplierId);
+        if (supplier) {
+            balanceAmount.textContent = supplier.balance_owed.toFixed(2);
+            balanceInfo.style.display = 'block';
+            
+            // Auto-fill item field if empty
+            if (!itemField.value && supplier.item_supplied) {
+                itemField.value = supplier.item_supplied;
+            }
+        }
+    }
+    
+    // Event listeners
+    typeSelect.addEventListener('change', function() {
+        loadSuppliers(this.value);
+        balanceInfo.style.display = 'none';
+        itemField.value = '';
+    });
+    
+    supplierSelect.addEventListener('change', updateBalanceInfo);
+    
+    // Initial load
+    if (typeSelect.value) {
+        loadSuppliers(typeSelect.value);
+    }
+});
+</script>
+{% endblock %}

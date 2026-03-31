@@ -1,0 +1,169 @@
+{% extends 'core/app_base.html' %}
+{% block title %}Dashboard — KioskFlow{% endblock %}
+{% block nav_dashboard %}active{% endblock %}
+{% block page_content %}
+<div class="page-header">
+  <div>
+    <div class="page-title">Dashboard</div>
+    <div class="page-subtitle" id="greetingDate">Loading...</div>
+  </div>
+</div>
+<div class="page-body">
+  <div class="stats-grid" id="statsGrid">
+    <!-- Card 1: Total Outstanding Balance -->
+    <div class="stat-card">
+      <div class="stat-card-top">
+        <div>
+          <div class="stat-label">Total Outstanding Balance</div>
+          <div class="stat-value ksh" id="totalBalance">0.00</div>
+        </div>
+        <div class="stat-card-icon icon-red" style="background:rgba(248,113,113,0.12)">💸</div>
+      </div>
+      <div class="stat-card-footer">
+        <span style="font-size:12px;color:var(--text-muted)">Total owed to all suppliers</span>
+        <button class="btn-view-more" onclick="window.location='/balances/'">View More →</button>
+      </div>
+    </div>
+
+    <!-- Card 2: Payments This Month -->
+    <div class="stat-card">
+      <div class="stat-card-top">
+        <div style="flex:1;min-width:0">
+          <div class="stat-label">Payments This Month</div>
+          <div class="stat-value" id="paymentsCount" style="font-family:'DM Mono',monospace">0</div>
+          <div style="margin-top:12px">
+            <div class="carousel-container" id="paymentsCarousel">
+              <div class="carousel-empty">No payments this month</div>
+            </div>
+          </div>
+        </div>
+        <div class="stat-card-icon icon-green">✅</div>
+      </div>
+      <div class="stat-card-footer">
+        <span style="font-size:12px;color:var(--text-muted)" id="currentMonthLabel">This month</span>
+        <button class="btn-view-more" onclick="window.location='/transactions/?type=payment&month=current'">View More →</button>
+      </div>
+    </div>
+
+    <!-- Card 3: Active Suppliers -->
+    <div class="stat-card">
+      <div class="stat-card-top">
+        <div>
+          <div class="stat-label">Active Suppliers</div>
+          <div class="stat-value" id="activeSuppliers" style="font-family:'DM Mono',monospace">0</div>
+        </div>
+        <div class="stat-card-icon icon-blue">🏪</div>
+      </div>
+      <div class="stat-card-footer">
+        <span style="font-size:12px;color:var(--text-muted)">Currently active</span>
+        <button class="btn-view-more" onclick="window.location='/suppliers/?filter=active'">View More →</button>
+      </div>
+    </div>
+
+    <!-- Card 4: Recent Transactions -->
+    <div class="stat-card">
+      <div class="stat-card-top">
+        <div style="flex:1;min-width:0">
+          <div class="stat-label">Recent Transactions</div>
+          <div style="margin-top:8px">
+            <div class="carousel-container" id="recentCarousel">
+              <div class="carousel-empty">No transactions yet</div>
+            </div>
+          </div>
+        </div>
+        <div class="stat-card-icon icon-purple">📊</div>
+      </div>
+      <div class="stat-card-footer">
+        <span style="font-size:12px;color:var(--text-muted)">Latest activity</span>
+        <button class="btn-view-more" onclick="window.location='/transactions/'">View All →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// Set greeting
+const now = new Date();
+const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+document.getElementById('greetingDate').textContent =
+  now.toLocaleDateString('en-KE', {weekday:'long', year:'numeric', month:'long', day:'numeric'});
+document.getElementById('currentMonthLabel').textContent = months[now.getMonth()] + ' ' + now.getFullYear();
+
+function buildCarouselItem(html) {
+  const el = document.createElement('div');
+  el.className = 'carousel-item';
+  el.innerHTML = html;
+  return el;
+}
+
+function startCarousel(containerId, items) {
+  const container = document.getElementById(containerId);
+  if (!items || items.length === 0) return;
+  container.innerHTML = '';
+  let current = 0;
+
+  const els = items.map(html => {
+    const el = buildCarouselItem(html);
+    container.appendChild(el);
+    return el;
+  });
+
+  function show(idx) {
+    els.forEach((el, i) => el.classList.toggle('active', i === idx));
+  }
+  show(0);
+  if (els.length > 1) {
+    setInterval(() => {
+      current = (current + 1) % els.length;
+      show(current);
+    }, 5000);
+  }
+}
+
+async function loadDashboard() {
+  const data = await apiCall('/api/dashboard-stats/');
+
+  // Total balance
+  document.getElementById('totalBalance').textContent =
+    Number(data.total_balance).toLocaleString('en-KE', {minimumFractionDigits:2, maximumFractionDigits:2});
+
+  // Payments count
+  document.getElementById('paymentsCount').textContent = data.payments_this_month;
+
+  // Active suppliers
+  document.getElementById('activeSuppliers').textContent = data.active_suppliers;
+
+  // Payments carousel
+  if (data.payments_carousel && data.payments_carousel.length > 0) {
+    const payItems = data.payments_carousel.map(t =>
+      `<div class="carousel-tx">
+        <div class="carousel-tx-type payment"></div>
+        <div class="carousel-tx-info">
+          <div class="carousel-tx-supplier">${t.supplier}</div>
+          <div class="carousel-tx-meta">${t.item || '—'} · ${t.date}</div>
+        </div>
+        <div class="carousel-tx-amount payment">${fmtKsh(t.amount)}</div>
+      </div>`
+    );
+    startCarousel('paymentsCarousel', payItems);
+  }
+
+  // Recent transactions carousel
+  if (data.recent_transactions && data.recent_transactions.length > 0) {
+    const recItems = data.recent_transactions.map(t =>
+      `<div class="carousel-tx">
+        <div class="carousel-tx-type ${t.type}"></div>
+        <div class="carousel-tx-info">
+          <div class="carousel-tx-supplier">${t.supplier}</div>
+          <div class="carousel-tx-meta">${t.item || '—'} · ${t.date}</div>
+        </div>
+        <div class="carousel-tx-amount ${t.type}">${t.type === 'payment' ? '-' : '+'}${fmtKsh(t.amount)}</div>
+      </div>`
+    );
+    startCarousel('recentCarousel', recItems);
+  }
+}
+
+loadDashboard();
+</script>
+{% endblock %}

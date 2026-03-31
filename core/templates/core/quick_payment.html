@@ -1,0 +1,57 @@
+{% extends 'core/base.html' %}
+{% block title %}Quick Payment - KioskFlow{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Record Payment</h1>
+    <p class="subtitle">Make a payment to {{ supplier.name }}</p>
+</div>
+
+<div class="form-container">
+    <div class="payment-info-card">
+        <h3>Supplier: {{ supplier.name }}</h3>
+        <p>Current Balance Owed: <strong class="debt-amount">Ksh {{ balance_owed|floatformat:2 }}</strong></p>
+        <p>Item Supplied: {{ supplier.item_supplied }}</p>
+    </div>
+    
+    <form method="post" class="data-form">
+        {% csrf_token %}
+        {{ form.supplier }}
+        
+        <div class="form-group">
+            <label for="id_amount">Payment Amount (Ksh) *</label>
+            {{ form.amount }}
+            <small class="help-text">Enter amount to pay (cannot exceed balance owed)</small>
+        </div>
+        
+        <div class="form-group">
+            <label for="id_item">Item/Description *</label>
+            {{ form.item }}
+        </div>
+        
+        <div class="form-actions">
+            <a href="{% url 'balances' %}" class="btn btn-secondary">Cancel</a>
+            <button type="submit" class="btn btn-success">
+                <i class="fas fa-check"></i>
+                Confirm Payment
+            </button>
+        </div>
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const amountField = document.getElementById('id_amount');
+    const maxBalance = parseFloat("{{ balance_owed|default:0 }}");
+    
+    amountField.addEventListener('input', function() {
+        const value = parseFloat(this.value);
+        if (value > maxBalance) {
+            this.setCustomValidity('Payment amount cannot exceed balance owed (Ksh ' + maxBalance.toFixed(2) + ')');
+        } else {
+            this.setCustomValidity('');
+        }
+    });
+});
+</script>
+{% endblock %}

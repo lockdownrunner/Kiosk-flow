@@ -1,0 +1,24 @@
+{% extends 'core/base.html' %}
+{% block title %}Delete Supplier - KioskFlow{% endblock %}
+
+{% block content %}
+<div class="confirm-delete-container">
+    <div class="confirm-box">
+        <i class="fas fa-exclamation-triangle warning-icon"></i>
+        <h2>Delete Supplier</h2>
+        <p>Are you sure you want to delete <strong>{{ supplier.name }}</strong>?</p>
+        <p class="warning-text">This action cannot be undone. All transaction history for this supplier will also be deleted.</p>
+        
+        <form method="post">
+            {% csrf_token %}
+            <div class="confirm-actions">
+                <a href="{% url 'suppliers' %}" class="btn btn-secondary">Cancel</a>
+                <button type="submit" class="btn btn-danger">
+                    <i class="fas fa-trash"></i>
+                    Yes, Delete
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
